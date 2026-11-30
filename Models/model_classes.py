@@ -10,7 +10,7 @@ class CalibratedCreditModel:
         calibrator,
         method: str,
         feature_names: list[str],
-        optimal_threshold: float = 0.17,
+        optimal_threshold: float = 0.18,
     ):
         self.base_pipeline = base_pipeline
         self.calibrator = calibrator
