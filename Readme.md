@@ -32,3 +32,6 @@ python App/MainWindowEx.py
 7. `python Models/kmeans_segmentation.py` – Huấn luyện phân khúc K-Means ($k=3$) và lưu `.pkl`.
 8. `python Models/xai_shap_explainer.py` – Kiểm thử giải thích cục bộ và sinh *Adverse Action Notice*.
 '@ | Set-Content -Path Readme.md -Encoding UTF8
+git add Readme.md
+git commit -m "Update Readme.md for MainWindowEx.py and dependencies"
+git push
