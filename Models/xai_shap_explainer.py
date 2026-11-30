@@ -162,7 +162,16 @@ if __name__ == "__main__":
     y = df["loan_status"].astype(int)
     _, _, X_test, _, _, y_test = split_train_val_test(X, y)
 
-    for label, idx_mask in [("HO SO AN TOAN (Actual=0)", y_test == 0), ("HO SO VO NO (Actual=1)", y_test == 1)]:
+    test_pd = scoring_model.predict_proba(X_test)
+    approved_mask = (y_test == 0) & (test_pd < xai.review_threshold)
+    rejected_mask = (y_test == 1) & (test_pd >= xai.reject_threshold)
+
+    sample_cases = [
+        ("HO SO AN TOAN (Actual=0)", approved_mask if approved_mask.any() else (y_test == 0)),
+        ("HO SO VO NO (Actual=1)", rejected_mask if rejected_mask.any() else (y_test == 1)),
+    ]
+
+    for label, idx_mask in sample_cases:
         sample_df = X_test[idx_mask].iloc[[0]]
         res = xai.score_and_explain(sample_df)
         print(f"\n=== {label} ===")

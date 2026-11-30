@@ -1,21 +1,20 @@
+import os
+import pickle
 import sys
-from pathlib import Path
-import numpy as np
+from typing import Dict, Optional
+
 import pandas as pd
 from sklearn.cluster import KMeans
 from sklearn.impute import SimpleImputer
-from sklearn.metrics import silhouette_score
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-if str(PROJECT_ROOT) not in sys.path:
-    sys.path.insert(0, str(PROJECT_ROOT))
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, PROJECT_ROOT)
 
-from Models.feature_selection_woe_iv import load_historical_data
+from Connectors.Connector import Connector
 from Models.model_classes import CustomerSegmenter
-from Models.train_and_compare_models import split_train_val_test
-from Utils.FileUtil import FileUtil
 
 CLUSTER_FEATURES = [
     "person_age",
@@ -27,89 +26,101 @@ CLUSTER_FEATURES = [
     "cb_person_cred_hist_length",
 ]
 
-SEGMENT_LABELS = {
-    0: "LARGE_LOAN_HIGH_DTI",
-    1: "MATURE_AFFLUENT_SEGMENT",
-    2: "YOUNG_SMALL_LOAN",
-}
+DEFAULT_MODEL_PATH = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)),
+    "kmeans_segmentation.pkl",
+)
 
 
-def train_and_save_kmeans(password: str, output_path: Path) -> None:
-    df = load_historical_data(password)
-    X = df.drop(columns=["loan_status"])
-    y = df["loan_status"].astype(int)
+def load_historical_data(password: Optional[str] = None) -> pd.DataFrame:
+    db = Connector(password=password)
+    try:
+        query = """
+            SELECT
+                a.person_age,
+                a.person_income,
+                a.person_emp_length,
+                l.loan_amnt,
+                l.loan_int_rate,
+                l.loan_percent_income,
+                a.cb_person_cred_hist_length,
+                l.loan_status
+            FROM applicants a
+            INNER JOIN loan_applications l ON a.applicant_id = l.applicant_id
+            WHERE l.data_source = 'HISTORICAL';
+        """
+        df = db.query_dataset(query)
+        for col in df.columns:
+            df[col] = pd.to_numeric(df[col], errors="coerce")
+        return df
+    finally:
+        db.disconnect()
 
-    X_train, _, X_test, y_train, _, _ = split_train_val_test(X, y)
 
-    prep = Pipeline(
-        steps=[
-            ("imputer", SimpleImputer(strategy="median")),
-            ("scaler", StandardScaler()),
-        ]
+def assign_segment_labels(df: pd.DataFrame) -> Dict[int, str]:
+    """Map cluster IDs dynamically based on centroid characteristics to prevent label inversion."""
+    cluster_means = df.groupby("cluster")[["loan_percent_income", "person_income"]].mean()
+
+    high_dti_cluster = int(cluster_means["loan_percent_income"].idxmax())
+    remaining_clusters = [int(c) for c in cluster_means.index if int(c) != high_dti_cluster]
+
+    affluent_cluster = int(
+        cluster_means.loc[remaining_clusters, "person_income"].idxmax()
     )
-    X_scaled = prep.fit_transform(X_train[CLUSTER_FEATURES])
+    young_cluster = next(c for c in remaining_clusters if c != affluent_cluster)
 
-    inertias = {}
-    sil_scores = {}
-    for k in range(2, 7):
-        km = KMeans(n_clusters=k, random_state=42, n_init=10)
-        labels = km.fit_predict(X_scaled)
-        inertias[k] = float(km.inertia_)
-        sil_scores[k] = float(silhouette_score(X_scaled, labels, sample_size=5000, random_state=42))
+    return {
+        high_dti_cluster: "LARGE_LOAN_HIGH_DTI",
+        affluent_cluster: "MATURE_AFFLUENT_SEGMENT",
+        young_cluster: "YOUNG_SMALL_LOAN",
+    }
 
-    eval_rows = []
-    for k in range(2, 7):
-        second_diff = (
-            inertias[k - 1] - 2 * inertias[k] + inertias[k + 1]
-            if (k - 1 in inertias and k + 1 in inertias)
-            else np.nan
-        )
-        eval_rows.append({
-            "k": k,
-            "Inertia": round(inertias[k], 1),
-            "Second_Derivative": round(second_diff, 1) if not np.isnan(second_diff) else None,
-            "Silhouette_Score": round(sil_scores[k], 4),
-        })
 
-    print("=== DANH GIA SO CUM K-MEANS (TRAIN SET) ===")
-    print(pd.DataFrame(eval_rows).to_string(index=False))
+def train_kmeans_segmentation(
+    df: pd.DataFrame,
+    n_clusters: int = 3,
+    output_path: str = DEFAULT_MODEL_PATH,
+) -> dict:
+    if df.empty:
+        raise ValueError("Historical dataset is empty; cannot train K-Means model.")
 
-    kmeans_pipe = Pipeline(
-        steps=[
-            ("imputer", SimpleImputer(strategy="median")),
-            ("scaler", StandardScaler()),
-            ("kmeans", KMeans(n_clusters=3, random_state=42, n_init=10)),
-        ]
-    )
-    kmeans_pipe.fit(X_train[CLUSTER_FEATURES])
+    work_df = df.copy()
+    pipeline = Pipeline([
+        ("imputer", SimpleImputer(strategy="median")),
+        ("scaler", StandardScaler()),
+        ("kmeans", KMeans(n_clusters=n_clusters, random_state=42, n_init=10)),
+    ])
 
+    work_df["cluster"] = pipeline.fit_predict(work_df[CLUSTER_FEATURES])
+    labels_map = assign_segment_labels(work_df)
+    work_df["risk_segment"] = work_df["cluster"].map(labels_map)
+
+    summary_cols = ["person_age", "person_income", "loan_amnt", "loan_percent_income"]
+    if "loan_status" in work_df.columns:
+        summary_cols.append("loan_status")
+
+    summary = work_df.groupby("risk_segment")[summary_cols].agg(["count", "mean"])
     segmenter = CustomerSegmenter(
-        pipeline=kmeans_pipe,
+        pipeline=pipeline,
         features=CLUSTER_FEATURES,
-        labels_map=SEGMENT_LABELS,
+        labels_map=labels_map,
     )
 
-    if FileUtil.save_model(segmenter, output_path):
-        print(f"\nDa luu model K-Means (k=3) tai: {output_path}")
+    os.makedirs(os.path.dirname(output_path), exist_ok=True)
+    with open(output_path, "wb") as f:
+        pickle.dump(segmenter, f)
 
-    labels_train = kmeans_pipe.predict(X_train[CLUSTER_FEATURES])
-    profile = X_train[CLUSTER_FEATURES].copy()
-    profile["cluster_id"] = labels_train
-    profile["segment"] = [SEGMENT_LABELS[int(c)] for c in labels_train]
-    profile["default_rate"] = y_train.values
-
-    summary = profile.groupby(["cluster_id", "segment"]).agg(
-        count=("default_rate", "count"),
-        default_rate_pct=("default_rate", lambda s: round(s.mean() * 100, 2)),
-        avg_age=("person_age", "mean"),
-        avg_income=("person_income", "mean"),
-        avg_loan_amnt=("loan_amnt", "mean"),
-        avg_dti=("loan_percent_income", "mean"),
-    ).round(2)
-    print("\n=== HO SO 3 PHAN KHUC (k = 3) ===")
-    print(summary.to_string())
+    return {
+        "segmenter": segmenter,
+        "summary": summary,
+        "output_path": output_path,
+    }
 
 
 if __name__ == "__main__":
-    kmeans_output = PROJECT_ROOT / "Models" / "kmeans_segmentation.pkl"
-    train_and_save_kmeans(password="@Obama123", output_path=kmeans_output)
+    historical_df = load_historical_data()
+    result = train_kmeans_segmentation(historical_df)
+    print("Saved CustomerSegmenter to:", result["output_path"])
+    print("Assigned labels_map:", result["segmenter"].labels_map)
+    print("\nCluster Summary:")
+    print(result["summary"])

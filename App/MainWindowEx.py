@@ -40,8 +40,12 @@ class MainWindowEx(QMainWindow):
         self._setup_widgets_and_charts()
         self._connect_signals()
         self._update_dti_ratio()
-        self.load_history_from_db()
-        self.render_dashboard()
+
+        try:
+            self.load_history_from_db()
+            self.render_dashboard()
+        except Exception as e:
+            QMessageBox.warning(self, "Canh bao CSDL", f"Khong the tai du lieu ban dau tu MySQL:\n{e}")
 
     def _setup_widgets_and_charts(self) -> None:
         self.homeCombo.addItems(["RENT", "MORTGAGE", "OWN", "OTHER"])
@@ -129,7 +133,14 @@ class MainWindowEx(QMainWindow):
         for bar, val in zip(bars, impacts):
             offset = 0.05 if val >= 0 else -0.05
             ha = "left" if val >= 0 else "right"
-            self.shap_ax.text(val + offset, bar.get_y() + bar.get_height() / 2, f"{val:+.2f}", va="center", ha=ha, fontsize=8)
+            self.shap_ax.text(
+                val + offset,
+                bar.get_y() + bar.get_height() / 2,
+                f"{val:+.2f}",
+                va="center",
+                ha=ha,
+                fontsize=8,
+            )
         self.shap_fig.tight_layout()
         self.shap_canvas.draw()
 
@@ -203,6 +214,7 @@ class MainWindowEx(QMainWindow):
                     "shap_top_reasons": res["top_reasons"],
                 },
             )
+            self.saveBtn.setEnabled(False)
             QMessageBox.information(self, "Thanh cong", f"Da luu ho so loan_id = {loan_id}.")
             self._reset_and_load_history()
         except Exception as e:
@@ -224,22 +236,32 @@ class MainWindowEx(QMainWindow):
             self.current_page += 1
             self.load_history_from_db()
 
-    def load_history_from_db(self) -> None:
-        db = Connector()
-        try:
-            conditions = []
-            params = []
-            loan_kw = self.searchInput.text().strip()
-            dec_val = self.decisionFilterCombo.currentText()
+    def _build_history_where(self) -> tuple[str, list]:
+        conditions = []
+        params = []
+        loan_kw = self.searchInput.text().strip()
+        dec_val = self.decisionFilterCombo.currentText()
 
+        if loan_kw:
             if loan_kw.isdigit():
                 conditions.append("loan_id = %s")
                 params.append(int(loan_kw))
-            if dec_val != "ALL":
-                conditions.append("decision = %s")
-                params.append(dec_val)
+            else:
+                like_kw = f"%{loan_kw}%"
+                conditions.append("(risk_segment LIKE %s OR decision LIKE %s OR model_version LIKE %s)")
+                params.extend([like_kw, like_kw, like_kw])
 
-            where_clause = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+        if dec_val != "ALL":
+            conditions.append("decision = %s")
+            params.append(dec_val)
+
+        where_clause = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+        return where_clause, params
+
+    def load_history_from_db(self) -> None:
+        db = Connector()
+        try:
+            where_clause, params = self._build_history_where()
             count_df = db.query_dataset(
                 f"SELECT COUNT(*) AS cnt FROM scoring_results {where_clause};",
                 tuple(params) if params else None,
@@ -269,6 +291,23 @@ class MainWindowEx(QMainWindow):
             self.pageInfoLabel.setText(f"Trang {self.current_page} / {self.total_pages} (Tong {total_rows} ho so)")
             self.prevPageBtn.setEnabled(self.current_page > 1)
             self.nextPageBtn.setEnabled(self.current_page < self.total_pages)
+        except Exception as e:
+            QMessageBox.critical(self, "Loi MySQL", str(e))
+        finally:
+            db.disconnect()
+
+    def _fetch_all_filtered_history(self) -> pd.DataFrame:
+        db = Connector()
+        try:
+            where_clause, params = self._build_history_where()
+            sql = f"""
+                SELECT scoring_id, loan_id, model_version, predicted_pd,
+                       credit_score, risk_segment, decision, scored_at
+                FROM scoring_results
+                {where_clause}
+                ORDER BY scoring_id DESC;
+            """
+            return db.query_dataset(sql, tuple(params) if params else None)
         finally:
             db.disconnect()
 
@@ -284,6 +323,8 @@ class MainWindowEx(QMainWindow):
         try:
             db.execute("DELETE FROM loan_applications WHERE loan_id = %s;", (loan_id,))
             self.load_history_from_db()
+        except Exception as e:
+            QMessageBox.critical(self, "Loi MySQL", str(e))
         finally:
             db.disconnect()
 
@@ -291,10 +332,31 @@ class MainWindowEx(QMainWindow):
         file_path, _ = QFileDialog.getOpenFileName(self, "Chon file CSV ho so", "", "CSV Files (*.csv)")
         if not file_path:
             return
-        df_batch = pd.read_csv(file_path).head(50)
         db = Connector()
         saved_count = 0
         try:
+            df_batch = pd.read_csv(file_path)
+            if df_batch.empty:
+                QMessageBox.warning(self, "Thong bao", "File CSV khong co du lieu.")
+                return
+
+            if "loan_percent_income" not in df_batch.columns:
+                df_batch["loan_percent_income"] = (
+                    df_batch["loan_amnt"] / df_batch["person_income"].replace(0, pd.NA)
+                ).round(4)
+
+            valid_mask = (
+                df_batch["person_age"].between(18, 100)
+                & (df_batch["person_income"] > 0)
+                & (df_batch["loan_amnt"] > 0)
+                & (df_batch["loan_int_rate"].fillna(0) >= 0)
+                & df_batch["loan_percent_income"].notna()
+            )
+            df_batch = df_batch[valid_mask].reset_index(drop=True)
+            if df_batch.empty:
+                QMessageBox.warning(self, "Thong bao", "Khong co ho so hop le sau kiem tra GIGO.")
+                return
+
             for idx in range(len(df_batch)):
                 single_df = df_batch.iloc[[idx]]
                 res = self.xai.score_and_explain(single_df, top_n=5)
@@ -330,40 +392,56 @@ class MainWindowEx(QMainWindow):
                 saved_count += 1
             QMessageBox.information(self, "Hoan tat", f"Da cham diem va luu {saved_count} ho so.")
             self._reset_and_load_history()
+        except Exception as e:
+            QMessageBox.critical(self, "Loi Import CSV", str(e))
         finally:
             db.disconnect()
 
     def export_excel(self) -> None:
-        if self.current_page_df.empty:
-            return
-        path, _ = QFileDialog.getSaveFileName(self, "Luu Excel", "scoring_history.xlsx", "Excel Files (*.xlsx)")
-        if path:
-            self.current_page_df.to_excel(path, index=False)
-            QMessageBox.information(self, "Thanh cong", f"Da xuat Excel: {path}")
+        try:
+            df_export = self._fetch_all_filtered_history()
+            if df_export.empty:
+                QMessageBox.information(self, "Thong bao", "Khong co du lieu de xuat.")
+                return
+            path, _ = QFileDialog.getSaveFileName(self, "Luu Excel", "scoring_history.xlsx", "Excel Files (*.xlsx)")
+            if path:
+                df_export.to_excel(path, index=False)
+                QMessageBox.information(self, "Thanh cong", f"Da xuat {len(df_export)} dong ra Excel: {path}")
+        except Exception as e:
+            QMessageBox.critical(self, "Loi Export Excel", str(e))
 
     def export_json(self) -> None:
-        if self.current_page_df.empty:
-            return
-        path, _ = QFileDialog.getSaveFileName(self, "Luu JSON", "scoring_history.json", "JSON Files (*.json)")
-        if path:
-            df_out = self.current_page_df.copy()
-            df_out["scored_at"] = df_out["scored_at"].astype(str)
-            df_out.to_json(path, orient="records", indent=2, force_ascii=False)
-            QMessageBox.information(self, "Thanh cong", f"Da xuat JSON: {path}")
+        try:
+            df_export = self._fetch_all_filtered_history()
+            if df_export.empty:
+                QMessageBox.information(self, "Thong bao", "Khong co du lieu de xuat.")
+                return
+            path, _ = QFileDialog.getSaveFileName(self, "Luu JSON", "scoring_history.json", "JSON Files (*.json)")
+            if path:
+                df_export["scored_at"] = df_export["scored_at"].astype(str)
+                df_export.to_json(path, orient="records", indent=2, force_ascii=False)
+                QMessageBox.information(self, "Thanh cong", f"Da xuat {len(df_export)} dong ra JSON: {path}")
+        except Exception as e:
+            QMessageBox.critical(self, "Loi Export JSON", str(e))
 
     def export_xml(self) -> None:
-        if self.current_page_df.empty:
-            return
-        path, _ = QFileDialog.getSaveFileName(self, "Luu XML", "scoring_history.xml", "XML Files (*.xml)")
-        if path:
-            root = ET.Element("ScoringResults")
-            for _, row in self.current_page_df.iterrows():
-                rec = ET.SubElement(root, "Record")
-                for col in self.current_page_df.columns:
-                    el = ET.SubElement(rec, col)
-                    el.text = str(row[col])
-            ET.ElementTree(root).write(path, encoding="utf-8", xml_declaration=True)
-            QMessageBox.information(self, "Thanh cong", f"Da xuat XML: {path}")
+        try:
+            df_export = self._fetch_all_filtered_history()
+            if df_export.empty:
+                QMessageBox.information(self, "Thong bao", "Khong co du lieu de xuat.")
+                return
+            path, _ = QFileDialog.getSaveFileName(self, "Luu XML", "scoring_history.xml", "XML Files (*.xml)")
+            if path:
+                root = ET.Element("ScoringResults")
+                for _, row in df_export.iterrows():
+                    rec = ET.SubElement(root, "Record")
+                    for col in df_export.columns:
+                        el = ET.SubElement(rec, col)
+                        el.text = str(row[col])
+                ET.ElementTree(root).write(path, encoding="utf-8", xml_declaration=True)
+                QMessageBox.information(self, "Thanh cong", f"Da xuat {len(df_export)} dong ra XML: {path}")
+        except Exception as e:
+            QMessageBox.critical(self, "Loi Export XML", str(e))
 
     def render_dashboard(self) -> None:
         db = Connector()
@@ -387,8 +465,14 @@ class MainWindowEx(QMainWindow):
                 WHERE l.data_source = 'HISTORICAL' AND l.loan_status IS NOT NULL;
                 """
             )
+        except Exception as e:
+            QMessageBox.critical(self, "Loi Dashboard", str(e))
+            return
         finally:
             db.disconnect()
+
+        if df_grade.empty or df_hist.empty:
+            return
 
         for col in df_hist.columns:
             df_hist[col] = pd.to_numeric(df_hist[col], errors="coerce")
