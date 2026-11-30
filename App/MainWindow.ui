@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>MainWindow</class>
+ <widget class="QMainWindow" name="MainWindow">
+  <property name="geometry">
+   <rect><x>0</x><y>0</y><width>1260</width><height>780</height></rect>
+  </property>
+  <property name="windowTitle">
+   <string>He thong Cham diem Tin dung va Giai thich XAI (SHAP)</string>
+  </property>
+  <widget class="QWidget" name="centralwidget">
+   <layout class="QVBoxLayout" name="centralLayout">
+    <item>
+     <widget class="QTabWidget" name="mainTabs">
+      <property name="currentIndex"><number>0</number></property>
+      <widget class="QWidget" name="tabScoring">
+       <attribute name="title"><string>Tham dinh va XAI</string></attribute>
+       <layout class="QHBoxLayout" name="scoringTabLayout" stretch="4,6">
+        <item>
+         <widget class="QGroupBox" name="inputGroup">
+          <property name="title"><string>Thong tin ho so de nghi vay</string></property>
+          <layout class="QFormLayout" name="formLayout">
+           <item row="0" column="0"><widget class="QLabel" name="lblAge"><property name="text"><string>Tuoi (person_age):</string></property></widget></item>
+           <item row="0" column="1"><widget class="QSpinBox" name="ageSpin"><property name="minimum"><number>18</number></property><property name="maximum"><number>90</number></property><property name="value"><number>28</number></property></widget></item>
+           <item row="1" column="0"><widget class="QLabel" name="lblIncome"><property name="text"><string>Thu nhap nam (person_income):</string></property></widget></item>
+           <item row="1" column="1"><widget class="QDoubleSpinBox" name="incomeSpin"><property name="minimum"><double>1000.0</double></property><property name="maximum"><double>10000000.0</double></property><property name="singleStep"><double>1000.0</double></property><property name="value"><double>60000.0</double></property></widget></item>
+           <item row="2" column="0"><widget class="QLabel" name="lblHome"><property name="text"><string>Nha o (person_home_ownership):</string></property></widget></item>
+           <item row="2" column="1"><widget class="QComboBox" name="homeCombo"/></item>
+           <item row="3" column="0"><widget class="QLabel" name="lblEmp"><property name="text"><string>Tham nien lam viec (nam):</string></property></widget></item>
+           <item row="3" column="1"><widget class="QDoubleSpinBox" name="empSpin"><property name="decimals"><number>1</number></property><property name="maximum"><double>60.0</double></property><property name="value"><double>4.0</double></property></widget></item>
+           <item row="4" column="0"><widget class="QLabel" name="lblDefault"><property name="text"><string>Lich su vo no (cb_default):</string></property></widget></item>
+           <item row="4" column="1"><widget class="QComboBox" name="defaultCombo"/></item>
+           <item row="5" column="0"><widget class="QLabel" name="lblCredHist"><property name="text"><string>Do dai lich su tin dung (nam):</string></property></widget></item>
+           <item row="5" column="1"><widget class="QSpinBox" name="credHistSpin"><property name="maximum"><number>50</number></property><property name="value"><number>5</number></property></widget></item>
+           <item row="6" column="0"><widget class="QLabel" name="lblIntent"><property name="text"><string>Muc dich vay (loan_intent):</string></property></widget></item>
+           <item row="6" column="1"><widget class="QComboBox" name="intentCombo"/></item>
+           <item row="7" column="0"><widget class="QLabel" name="lblGrade"><property name="text"><string>Hang tin dung (loan_grade):</string></property></widget></item>
+           <item row="7" column="1"><widget class="QComboBox" name="gradeCombo"/></item>
+           <item row="8" column="0"><widget class="QLabel" name="lblLoanAmnt"><property name="text"><string>So tien vay (loan_amnt):</string></property></widget></item>
+           <item row="8" column="1"><widget class="QDoubleSpinBox" name="loanAmntSpin"><property name="minimum"><double>500.0</double></property><property name="maximum"><double>500000.0</double></property><property name="singleStep"><double>500.0</double></property><property name="value"><double>12000.0</double></property></widget></item>
+           <item row="9" column="0"><widget class="QLabel" name="lblIntRate"><property name="text"><string>Lai suat % (loan_int_rate):</string></property></widget></item>
+           <item row="9" column="1"><widget class="QDoubleSpinBox" name="intRateSpin"><property name="minimum"><double>1.0</double></property><property name="maximum"><double>40.0</double></property><property name="value"><double>11.49</double></property></widget></item>
+           <item row="10" column="0"><widget class="QLabel" name="lblDti"><property name="text"><string>Ty le vay / thu nhap (DTI):</string></property></widget></item>
+           <item row="10" column="1"><widget class="QLabel" name="dtiValueLabel"><property name="text"><string>0.2000</string></property></widget></item>
+           <item row="11" column="0" colspan="2">
+            <layout class="QHBoxLayout" name="actionBtnLayout">
+             <item><widget class="QPushButton" name="scoreBtn"><property name="text"><string>Cham diem va Giai thich XAI</string></property></widget></item>
+             <item><widget class="QPushButton" name="saveBtn"><property name="enabled"><bool>false</bool></property><property name="text"><string>Luu ket qua vao MySQL</string></property></widget></item>
+            </layout>
+           </item>
+          </layout>
+         </widget>
+        </item>
+        <item>
+         <widget class="QGroupBox" name="resultGroup">
+          <property name="title"><string>Ket qua tham dinh, Bieu do SHAP va Van ban thong bao</string></property>
+          <layout class="QVBoxLayout" name="resultLayout">
+           <item><widget class="QLabel" name="decisionLabel"><property name="alignment"><set>Qt::AlignmentFlag::AlignCenter</set></property><property name="text"><string>Chua cham diem</string></property></widget></item>
+           <item><widget class="QLabel" name="metricsLabel"><property name="alignment"><set>Qt::AlignmentFlag::AlignCenter</set></property><property name="text"><string>PD: -- | Credit Score: -- | Phan khuc: --</string></property></widget></item>
+           <item><layout class="QVBoxLayout" name="shapPlotLayout"/></item>
+           <item><widget class="QTableWidget" name="shapTable"><property name="maximumSize"><size><width>16777215</width><height>150</height></size></property></widget></item>
+           <item><widget class="QTextEdit" name="noticeTextEdit"><property name="maximumSize"><size><width>16777215</width><height>110</height></size></property><property name="readOnly"><bool>true</bool></property></widget></item>
+          </layout>
+         </widget>
+        </item>
+       </layout>
+      </widget>
+      <widget class="QWidget" name="tabHistory">
+       <attribute name="title"><string>Quan ly Ho so (CRUD - Export)</string></attribute>
+       <layout class="QVBoxLayout" name="historyLayout">
+        <item>
+         <layout class="QHBoxLayout" name="toolbarLayout">
+          <item><widget class="QLineEdit" name="searchInput"><property name="placeholderText"><string>Tim theo Loan ID...</string></property></widget></item>
+          <item><widget class="QComboBox" name="decisionFilterCombo"/></item>
+          <item><widget class="QPushButton" name="filterBtn"><property name="text"><string>Loc / Tai lai</string></property></widget></item>
+          <item><widget class="QPushButton" name="deleteBtn"><property name="text"><string>Xoa dong chon</string></property></widget></item>
+          <item><widget class="QPushButton" name="importCsvBtn"><property name="text"><string>Import CSV</string></property></widget></item>
+          <item><widget class="QPushButton" name="exportExcelBtn"><property name="text"><string>Xuat Excel</string></property></widget></item>
+          <item><widget class="QPushButton" name="exportJsonBtn"><property name="text"><string>Xuat JSON</string></property></widget></item>
+          <item><widget class="QPushButton" name="exportXmlBtn"><property name="text"><string>Xuat XML</string></property></widget></item>
+         </layout>
+        </item>
+        <item><widget class="QTableWidget" name="historyTable"/></item>
+        <item>
+         <layout class="QHBoxLayout" name="paginationLayout">
+          <item><widget class="QPushButton" name="prevPageBtn"><property name="text"><string>Trang truoc</string></property></widget></item>
+          <item><widget class="QLabel" name="pageInfoLabel"><property name="alignment"><set>Qt::AlignmentFlag::AlignCenter</set></property><property name="text"><string>Trang 1 / 1</string></property></widget></item>
+          <item><widget class="QPushButton" name="nextPageBtn"><property name="text"><string>Trang sau</string></property></widget></item>
+         </layout>
+        </item>
+       </layout>
+      </widget>
+      <widget class="QWidget" name="tabDashboard">
+       <attribute name="title"><string>Dashboard EDA va K-Means</string></attribute>
+       <layout class="QVBoxLayout" name="dashboardLayout">
+        <item><widget class="QPushButton" name="refreshDashBtn"><property name="text"><string>Tai du lieu va Ve Dashboard EDA - K-Means tu MySQL</string></property></widget></item>
+        <item><layout class="QVBoxLayout" name="dashPlotLayout"/></item>
+       </layout>
+      </widget>
+     </widget>
+    </item>
+   </layout>
+  </widget>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>

@@ -1,0 +1,14 @@
+**PHỤ LỤC 06: KIẾN TRÚC TỔNG THỂ HỆ THỐNG VÀ GIAO DIỆN PYQT6**
+
+**1. Luồng xử lý dữ liệu và mô hình (End-to-End Pipeline)**
+1. *Làm sạch dữ liệu (`Data/prepare_credit_dataset.py`):* Lọc 32,581 bản ghi gốc từ `credit_risk_dataset.csv` xuống còn **32,408** bản ghi sạch (`credit_risk_cleaned.csv`), giữ nguyên `NULL` theo chiến lược chống *Data Leakage*.
+2. *Cơ sở dữ liệu (`Database/credit_scoring_db.sql`, `Database/import_cleaned_data_to_sql.py`, `Connectors/Connector.py`):* Khởi tạo MySQL `credit_scoring_db` gồm 3 bảng (`applicants`, `loan_applications`, `scoring_results`) và nạp toàn bộ 32,408 hồ sơ lịch sử.
+3. *Sàng lọc & Huấn luyện (`Models/feature_selection_woe_iv.py`, `Models/train_and_compare_models.py`, `Models/calibrate_and_save_model.py`):* Chia tập dữ liệu theo tỷ lệ `70/15/15` (Train/Validation/Test), đánh giá WOE/IV, huấn luyện `HistGradientBoostingClassifier` với trọng số chi phí (`class_weight="balanced"`), hiệu chỉnh xác suất bằng *Isotonic Regression* trên tập Validation (`ROC-AUC = 0.9451`, `Brier Score = 0.0531` trên Test Set, giới hạn PD trong `[0.001, 0.999]`) và lưu thành `Models/credit_scoring_calibrated.pkl` qua `Utils/FileUtil.py`.
+4. *Phân khúc hồ sơ khách hàng (`Models/kmeans_segmentation.py`):* Huấn luyện K-Means (`k = 3`, chọn theo đạo hàm bậc hai lớn nhất) trên 7 biến tài chính số chuẩn hóa và lưu thành `Models/kmeans_segmentation.pkl`.
+5. *Giải thích XAI (`Models/xai_shap_explainer.py`):* Tính giá trị SHAP bằng `shap.TreeExplainer`, tổng hợp từ các cột *One-Hot* về 11 biến gốc và quy đổi xác suất `PD` sang thang điểm tín dụng `[300, 850]`.
+6. *Ứng dụng Desktop (`App/credit_scoring_app.py`):* Giao diện PyQt6 gồm 2 tab (*Thẩm định hồ sơ mới* và *Lịch sử thẩm định MySQL*), cho phép nhập liệu trực tiếp, chấm điểm tức thì, hiển thị Top 5 yếu tố SHAP và lưu trữ kết quả vào MySQL (`data_source = 'APP_ENTRY'`).
+
+**2. Kiểm thử vận hành thực tế trên giao diện PyQt6**
+- *Thẩm định mẫu thử an toàn:* Nhập hồ sơ mẫu (`person_age = 28`, `person_income = 60,000`, `loan_amnt = 12,000`, `loan_grade = B`, `loan_int_rate = 11.49%`, `DTI = 0.2000`) cho kết quả `PD = 2.76%`, `Credit Score = 618`, quyết định `APPROVED`, thuộc phân khúc `LARGE_LOAN_HIGH_DTI` (nhãn này mô tả đặc trưng quy mô khoản vay lớn và DTI ở ngưỡng 20% của nhóm khách hàng, hoạt động độc lập với xác suất `PD` từ mô hình giám sát).
+- *Thẩm định mẫu thử rủi ro cao:* Nhập hồ sơ (`person_income = 20,000`, `loan_amnt = 10,000`, `DTI = 0.5000`, `loan_grade = E`, `loan_int_rate = 17.50%`, `cb_default = Y`) cho kết quả `PD = 99.90%` (giới hạn trên), `Credit Score = 300`, quyết định `REJECTED`, với 5 yếu tố SHAP tăng rủi ro chính là `loan_percent_income` (`+3.5252`), `person_income` (`+1.2420`), `loan_int_rate` (`+0.9498`), `person_home_ownership = RENT` (`+0.9414`) và `loan_grade = E` (`+0.6528`).
+- *Lưu trữ và truy xuất MySQL:* Lưu thành công bản ghi vào cơ sở dữ liệu và hiển thị đầy đủ trên tab *Lịch sử thẩm định (MySQL)*.
