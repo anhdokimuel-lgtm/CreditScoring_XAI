@@ -39,7 +39,7 @@ class CreditScoringExplainer:
         self.classifier = scoring_model.base_pipeline.named_steps["classifier"]
         self.explainer = shap.TreeExplainer(self.classifier)
         self.transformed_names = self.preprocessor.get_feature_names_out().tolist()
-        self.reject_threshold = getattr(scoring_model, "optimal_threshold", 0.17)
+        self.reject_threshold = getattr(scoring_model, "optimal_threshold", 0.18)
         self.review_threshold = round(self.reject_threshold * 0.6, 2)
 
     @staticmethod
@@ -157,7 +157,7 @@ if __name__ == "__main__":
     segmenter = FileUtil.load_model(PROJECT_ROOT / "Models" / "kmeans_segmentation.pkl")
     xai = CreditScoringExplainer(scoring_model, segmenter)
 
-    df = load_historical_data(password="@Obama123")
+    df = load_historical_data(password=None)
     X = df.drop(columns=["loan_status"])
     y = df["loan_status"].astype(int)
     _, _, X_test, _, _, y_test = split_train_val_test(X, y)
